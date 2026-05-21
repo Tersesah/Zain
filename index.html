@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Dash - Pemula</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background-color: #0d0d1a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+        }
+        canvas {
+            border: 4px solid #00ffff;
+            box-shadow: 0 0 20px #00ffff;
+            background-color: #121225;
+        }
+        #instruksi {
+            position: absolute;
+            top: 20px;
+            color: #8888ff;
+            font-size: 16px;
+            text-shadow: 0 0 5px #8888ff;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="instruksi">Tekan **SPASI** atau **KLIK LAYAR** untuk Melompat</div>
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        // --- KONFIGURASI GAME (RAMAH PEMULA) ---
+        const GAME_SPEED = 3;       // Aturan 1: Kecepatan lambat & santai
+        const GRAVITY = 0.45;       // Aturan 2: Gravitasi yang pas
+        const JUMP_FORCE = -9.5;    // Aturan 2: Kekuatan lompatan yang pas
+        const FLOOR_Y = 320;        // Posisi lantai bawah
+
+        // --- STATE GAME ---
+        let gameActive = true;
+        let isWon = false;
+
+        // --- OBJEK KUBE (PEMAIN) ---
+        const player = {
+            x: 100,
+            y: FLOOR_Y - 30,
+            width: 30,
+            height: 30,
+            velocityY: 0,
+            isGrounded: false,
+            angle: 0, // Untuk efek rotasi neon saat melompat
+            reset() {
+                this.y = FLOOR_Y - this.height;
+                this.velocityY = 0;
+                this.isGrounded = true;
+                this.angle = 0;
+            },
+            jump() {
+                if (this.isGrounded && gameActive) {
+                    this.velocityY = JUMP_FORCE;
+                    this.isGrounded = false;
+                }
+            },
+            update() {
+                // Gravitasi
+                this.velocityY += GRAVITY;
+                this.y += this.velocityY;
+
+                // Batasan lantai
+                if (this.y >= FLOOR_Y - this.height) {
+                    this.y = FLOOR_Y - this.height;
+                    this.velocityY = 0;
+                    this.isGrounded = true;
+                    // Luruskan kotak kembali saat menyentuh tanah (dibulatkan ke 90 derajat terdekat)
+                    this.angle = Math.round(this.angle / (Math.PI / 2)) * (Math.PI / 2);
+                } else {
+                    // Berputar perlahan di udara khas Geometry Dash
+                    this.angle += 0.05;
+                }
+            },
+            draw() {
+                ctx.save();
+                ctx.translate(this.x + this.width / 2, this.y + this.height / 2);
+                ctx.rotate(this.angle);
+                
+                // Desain Kube Neon Cyan
+                ctx.fillStyle = "#00ffff";
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = "#00ffff";
+                ctx.fillRect(-this.width / 2, -this.height / 2, this.width, this.height);
+                
+                // Detail mata/kotak dalam agar lebih keren
+                ctx.strokeStyle = "#121225";
+                ctx.lineWidth = 3;
+                ctx.shadowBlur = 0;
+                ctx.strokeRect(-this.width / 4, -this.height / 4, this.width / 2, this.height / 2);
+                
+                ctx.restore();
+            }
+        };
+
+        // --- RINTANGAN & GARIS FINISH ---
+        // Aturan 3 & 4: Jarak diatur adil dan renggang. Di ujung ada garis finish.
+        let obstacles = [];
+        const levelData = [
+            { type: "spike", x: 500 },
+            { type: "block", x: 850 },
+            { type: "spike", x: 1200 },
+            { type: "spike", x: 1550 },
+            { type: "block", x: 1900 },
+            { type: "spike", x: 2250 },
+            { type: "finish", x: 2600 } // Aturan 4: Finish setelah melewati 6 rintangan
+        ];
+
+        function initLevel() {
+            obstacles = levelData.map(obs => ({
+                ...obs,
+                width: 30,
+                height: obs.type === "block" ? 30 : 32,
+                // Sempurnakan posisi Y berdasarkan jenis rintangan
+                y: obs.type === "block" ? FLOOR_Y - 30 : FLOOR_Y
+            }));
+        }
+
+        // --- INPUT KONTROL ---
+        window.addEventListener("keydown", (e) => {
+            if (e.code === "Space") {
+                e.preventDefault(); // Mencegah halaman scroll ke bawah
+                if (!gameActive) restartGame();
+                else player.jump();
+            }
+        });
+
+        canvas.addEventListener("mousedown", () => {
+            if (!gameActive) restartGame();
+            else player.jump();
+        });
+
+        // --- DETEKSI TABRAKAN (COLLISION) ---
+        function checkCollision(rect1, rect2) {
+            // Khusus spike (segitiga), kita perkecil sedikit hitox-nya agar lebih adil bagi pemula
+            if (rect2.type === "spike") {
+                return (
+                    rect1.x < rect2.x + rect2.width - 5 &&
+                    rect1.x + rect1.width > rect2.x + 5 &&
+                    rect1.y < rect2.y &&
+                    rect1.y + rect1.height > rect2.y - rect2.height
+                );
+            }
+            // Tabrakan kotak biasa/finish line
+            return (
+                rect1.x < rect2.x + rect2.width &&
+                rect1.x + rect1.width > rect2.x &&
+                rect1.y < rect2.y + rect2.height &&
+                rect1.y + rect1.height > rect2.y
+            );
+        }
+
+        // --- RESET GAME ---
+        function restartGame() {
+            gameActive = true;
+            isWon = false;
+            player.reset();
+            initLevel();
+        }
+
+        // --- LOOP UTAMA GAME ---
+        function gameLoop() {
+            // 1. Bersihkan Layar
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 2. Gambar Lantai Neon (Aturan 5)
+            ctx.strokeStyle = "#ff007f";
+            ctx.lineWidth = 4;
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = "#ff007f";
+            ctx.beginPath();
+            ctx.moveTo(0, FLOOR_Y);
+            ctx.lineTo(canvas.width, FLOOR_Y);
+            ctx.stroke();
+            ctx.shadowBlur = 0; // Reset shadow agar tidak merembet
+
+            // Pola garis lantai bawah
+            ctx.fillStyle = "#181835";
+            ctx.fillRect(0, FLOOR_Y + 2, canvas.width, canvas.height - FLOOR_Y);
+
+            // 3. Update & Gambar Pemain
+            if (gameActive) {
+                player.update();
+            }
+            player.draw();
+
+            // 4. Update & Gambar Rintangan
+            obstacles.forEach(obs => {
+                if (gameActive) {
+                    obs.x -= GAME_SPEED; // Menggerakkan rintangan ke kiri
+                }
+
+                // Gambar rintangan berdasarkan tipe (Aturan 5: Warna mencolok)
+                if (obs.type === "spike") {
+                    // Desain Duri Segitiga Neon Merah/Oranye
+                    ctx.fillStyle = "#ff3333";
+                    ctx.shadowBlur = 12;
+                    ctx.shadowColor = "#ff3333";
+                    ctx.beginPath();
+                    ctx.moveTo(obs.x, obs.y);
+                    ctx.lineTo(obs.x + obs.width / 2, obs.y - obs.height);
+                    ctx.lineTo(obs.x + obs.width, obs.y);
+                    ctx.closePath();
+                    ctx.fill();
+                } 
+                else if (obs.type === "block") {
+                    // Desain Kotak Neon Ungu
+                    ctx.fillStyle = "#bf00ff";
+                    ctx.shadowBlur = 12;
+                    ctx.shadowColor = "#bf00ff";
+                    ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+                    
+                    ctx.strokeStyle = "#ffffff";
+                    ctx.lineWidth = 2;
+                    ctx.shadowBlur = 0;
+                    ctx.strokeRect(obs.x + 4, obs.y + 4, obs.width - 8, obs.height - 8);
+                } 
+                else if (obs.type === "finish") {
+                    // Desain Gerbang Finish Neon Hijau (Aturan 4)
+                    ctx.fillStyle = "#33ff33";
+                    ctx.shadowBlur = 15;
+                    ctx.shadowColor = "#33ff33";
+                    ctx.fillRect(obs.x, FLOOR_Y - 100, 15, 100); // Tiang
+                    
+                    // Bendera
+                    ctx.beginPath();
+                    ctx.moveTo(obs.x + 15, FLOOR_Y - 100);
+                    ctx.lineTo(obs.x + 55, FLOOR_Y - 80);
+                    ctx.lineTo(obs.x + 15, FLOOR_Y - 60);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+
+                ctx.shadowBlur = 0; // Reset efek glow
+
+                // Cek Tabrakan (Aturan 3 & 4)
+                if (checkCollision(player, obs)) {
+                    if (obs.type === "finish") {
+                        // Menang!
+                        gameActive = false;
+                        isWon = true;
+                    } else {
+                        // Kalah, otomatis reset ke awal (Aturan 3)
+                        restartGame();
+                    }
+                }
+            });
+
+            // 5. Tampilan Layar Menang (Aturan 4)
+            if (isWon) {
+                ctx.fillStyle = "rgba(13, 13, 26, 0.85)";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                ctx.font = "bold 40px 'Segoe UI'";
+                ctx.fillStyle = "#33ff33";
+                ctx.textAlign = "center";
+                ctx.shadowBlur = 20;
+                ctx.shadowColor = "#33ff33";
+                ctx.fillText("LEVEL COMPLETED!", canvas.width / 2, canvas.height / 2 - 10);
+                
+                ctx.font = "18px 'Segoe UI'";
+                ctx.fillStyle = "#ffffff";
+                ctx.shadowBlur = 0;
+                ctx.fillText("Tekan SPASI atau KLIK untuk Main Lagi", canvas.width / 2, canvas.height / 2 + 30);
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Memulai Game pertama kali
+        initLevel();
+        player.reset();
+        gameLoop();
+    </script>
+</body>
+</html>
